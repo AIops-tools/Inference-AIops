@@ -2,6 +2,8 @@
 
 # Inference AIops
 
+> **Audit availability:** Real writes require a committed `pending` audit row and stop before contacting the platform if storage is unavailable. Reads and previews may continue with a warning; new audit rows store outcome summaries rather than full responses.
+
 > **Disclaimer**: Community-maintained open-source project. **Not affiliated with, endorsed by, or sponsored by the vLLM or Ray projects or any inference-serving vendor.** Product and trademark names belong to their owners. MIT licensed.
 
 Governed AI-ops for **GPU inference clusters** — **vLLM** (OpenAI API + Prometheus
@@ -167,7 +169,7 @@ Every MCP tool passes through the bundled `@governed_tool` harness. It does not
 decide whether a write is permitted — see *What this tool does, and does not,
 decide* above — but it records every call:
 
-- **Audit** — every call (params, result, status, duration, risk tier, and any
+- **Audit** — every call (params, outcome summary, status, duration, risk tier, and any
   approver/rationale annotation) logged to `~/.inference-aiops/audit.db`
   (relocatable via `INFERENCE_AIOPS_HOME`).
 - **Budget / runaway guard** — a safety backstop, not authorization: token and
