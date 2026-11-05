@@ -1,6 +1,6 @@
 {
   "id": "inference-aiops",
-  "name": "Inference AIops",
+  "name": "Ray Serve / vLLM Operations",
   "description": "Governed GPU inference ops (vLLM + Ray Serve): latency RCA, scaling, drain, 39 tools.",
   "skills": [
     "./skills"
