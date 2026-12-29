@@ -23,7 +23,6 @@ from inference_aiops.connection import EngineCapabilityError
 from inference_aiops.engines import EngineSpec, get_engine_spec
 from inference_aiops.ops._util import (
     as_list,
-    as_obj,
     histogram_avg,
     metric_latest,
     metric_sum,
@@ -88,16 +87,6 @@ def engine_health(conn: Any) -> dict:
     return {"engine": spec.name, "label": spec.label, "healthy": True}
 
 
-def _server_info(conn: Any, spec: EngineSpec) -> dict:
-    """Best-effort server-info payload (SGLang ``/get_server_info``, TGI ``/info``)."""
-    if not spec.info_path:
-        return {}
-    try:
-        return as_obj(conn.get_engine(spec.info_path))
-    except Exception:  # noqa: BLE001 — server info is optional metadata
-        return {}
-
-
 def engine_inventory(conn: Any) -> dict:
     """[READ] Running-model identity + engine server info (engine-agnostic).
 
@@ -105,20 +94,32 @@ def engine_inventory(conn: Any) -> dict:
     single model whose id comes from ``/info`` (``model_id``).
     """
     spec = _spec(conn)
-    info = _server_info(conn, spec)
+    info = {}
+    info_error = None
+    if spec.info_path:
+        try:
+            value = conn.get_engine(spec.info_path)
+            if not isinstance(value, dict):
+                raise ValueError("Expected an engine metadata object.")
+            info = value
+        except Exception as exc:  # noqa: BLE001 — optional only with a separate inventory
+            info_error = s(exc, 200)
     try:
         if spec.models_path:
             models = [s(e.get("id")) for e in as_list(conn.get_engine(spec.models_path))
                       if e.get("id") is not None]
         else:  # TGI: identity from /info
             model_id = info.get("model_id") or info.get("model_path")
-            models = [s(model_id)] if model_id else []
+            if not model_id:
+                raise ValueError(info_error or "Engine response is missing the model identity.")
+            models = [s(model_id)]
     except Exception as exc:  # noqa: BLE001 — report as partial
         return {"engine": spec.name, "label": spec.label, "error": s(exc, 200)}
     return {
         "engine": spec.name,
         "label": spec.label,
         "models": models,
+        "serverInfoError": info_error,
         "serverInfo": {
             "model": opt_s(info.get("model_path") or info.get("model_id")),
             "version": opt_s(info.get("version")),
@@ -150,13 +151,13 @@ def get_engine_queue_depth(conn: Any) -> dict:
         m = conn.engine_metrics()
     except Exception as exc:  # noqa: BLE001 — report as partial
         return {"engine": spec.name, "error": s(exc, 200)}
-    waiting = (metric_latest(m, spec.m_waiting) if spec.m_waiting else None) or 0.0
-    running = (metric_latest(m, spec.m_running) if spec.m_running else None) or 0.0
+    waiting = metric_latest(m, spec.m_waiting) if spec.m_waiting else None
+    running = metric_latest(m, spec.m_running) if spec.m_running else None
     return {
         "engine": spec.name,
         "numWaiting": waiting,
         "numRunning": running,
-        "backpressure": waiting > 0,
+        "backpressure": waiting > 0 if waiting is not None else None,
     }
 
 
@@ -189,13 +190,13 @@ def diagnose_engine_latency(conn: Any) -> dict:
     except Exception as exc:  # noqa: BLE001 — report as partial
         return {"engine": spec.name, "error": s(exc, 200)}
 
-    waiting = (metric_latest(m, spec.m_waiting) if spec.m_waiting else None) or 0.0
-    kv = (metric_latest(m, spec.m_kv_usage) if spec.m_kv_usage else None) or 0.0
-    preempt = (metric_sum(m, spec.m_preempt) if spec.m_preempt else None) or 0.0
+    waiting = metric_latest(m, spec.m_waiting) if spec.m_waiting else None
+    kv = metric_latest(m, spec.m_kv_usage) if spec.m_kv_usage else None
+    preempt = metric_sum(m, spec.m_preempt) if spec.m_preempt else None
     hit_rate = _cache_hit_rate(m, spec)
 
     causes: list[dict] = []
-    if kv >= 0.9 or preempt > 0:
+    if (kv is not None and kv >= 0.9) or (preempt is not None and preempt > 0):
         causes.append({
             "cause": "KV/token-cache pressure — the engine is at capacity and "
                      "evicting/recomputing, spiking latency.",
@@ -203,7 +204,7 @@ def diagnose_engine_latency(conn: Any) -> dict:
                       "add serving capacity if sustained.",
             "signal": {"cacheUsage": kv, "preemptions": preempt},
         })
-    if waiting > 0:
+    if waiting is not None and waiting > 0:
         causes.append({
             "cause": "Queue backpressure — requests are waiting for a running slot.",
             "action": "Raise batch capacity or add another engine instance behind "
@@ -218,7 +219,8 @@ def diagnose_engine_latency(conn: Any) -> dict:
                       "cache locality.",
             "signal": {"cacheHitRate": hit_rate},
         })
-    if not causes:
+    observed = any(v is not None for v in (waiting, kv, preempt, hit_rate))
+    if not causes and observed:
         causes.append({
             "cause": "No dominant bottleneck in the queue / cache signals this "
                      "engine exposes.",
@@ -229,6 +231,7 @@ def diagnose_engine_latency(conn: Any) -> dict:
     return {
         "engine": spec.name,
         "probableCauses": causes,
+        "signalsAvailable": observed,
         "signalsChecked": {
             "numWaiting": waiting, "cacheUsage": kv, "preemptions": preempt,
             "cacheHitRate": hit_rate,

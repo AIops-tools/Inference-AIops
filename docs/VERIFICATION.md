@@ -1,5 +1,13 @@
 # Live verification — inference-aiops
 
+## Response integrity — v0.13.4 (2026-12-29)
+
+Reject empty, null or undecodable JSON reads with an explicit API error. Keep legitimate empty write acknowledgements. Route malformed nonempty write responses through the existing uncertain-outcome path. Distinguish status-only engine probes from model inventory. Report missing TGI identity and keep absent pressure metrics unknown.
+
+Local regressions in `tests/test_response_integrity.py` exercise HTTPX response decoding with a mock transport. No new live deployment verification is claimed. These checks cover the tested paths and do not validate every upstream response schema.
+
+References include [HTTP 204 semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.5), [JSON syntax](https://www.rfc-editor.org/rfc/rfc8259.html#section-2), [vLLM health route](https://docs.vllm.ai/en/latest/api/vllm/entrypoints/serve/instrumentator/health/). The decision to require data for a JSON read is a client contract.
+
 `inference-aiops` has two planes: a **Ray control plane** (Serve + jobs + cluster,
 port 8265) and a **vLLM engine plane** (OpenAI JSON + Prometheus `/metrics`, port
 8000). As of 2026-08-01 the **Ray control plane is live-verified** against a real

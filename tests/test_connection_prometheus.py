@@ -134,11 +134,11 @@ def test_transport_error_is_wrapped_with_reachability_hint():
 
 
 @pytest.mark.unit
-def test_empty_and_nonjson_bodies_degrade_to_empty_dict():
-    # 204-style empty body → {}
-    assert _conn(_Client(_Resp(200, text=""))).get_ray("/api/jobs/") == {}
-    # 200 with non-JSON body → {}
-    assert _conn(_Client(_Resp(200, text="<html>nope</html>"))).get_vllm("/v1/models") == {}
+def test_empty_and_nonjson_bodies_raises():
+    with pytest.raises(InferenceApiError):
+        _conn(_Client(_Resp(200, text=""))).get_ray("/api/jobs/")
+    with pytest.raises(InferenceApiError):
+        _conn(_Client(_Resp(200, text="<html>nope</html>"))).get_vllm("/v1/models")
 
 
 @pytest.mark.unit

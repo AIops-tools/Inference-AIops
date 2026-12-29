@@ -145,39 +145,77 @@ class InferenceConnection:
         return resp
 
     @staticmethod
-    def _json(resp: Any) -> Any:
-        if not resp.content:
+    def _json(resp: Any, method: str, path: str) -> Any:
+        # Engine health is a status probe. Some engines return 200 with no body.
+        if method == "GET" and path == "/health" and resp.status_code == 200:
+            if not resp.content or resp.content.strip().lower() in (b"ok", b"healthy"):
+                return {}
+        read = method.upper() == "GET"
+        if not resp.content and not read:
             return {}
         try:
-            return resp.json()
-        except ValueError:
-            return {}
+            data = resp.json() if resp.content else None
+        except (ValueError, RecursionError):
+            if not read:
+                raise httpx.RemoteProtocolError(
+                    "Invalid write response. Verify the operation before retrying."
+                ) from None
+            raise InferenceApiError(
+                "Invalid JSON response. Check the API endpoint and any proxy or login page.",
+                status_code=resp.status_code, path=path,
+            ) from None
+        if data is None and read:
+            raise InferenceApiError(
+                "Expected JSON data, received an empty or null response.",
+                status_code=resp.status_code, path=path,
+            )
+        if path == "/health" and method == "GET" and (
+            resp.status_code != 200 or not isinstance(data, dict)
+            or data.get("error") or data.get("healthy") is False
+            or str(data.get("status", "ok")).lower() not in ("ok", "healthy", "ready", "up")
+        ):
+            raise InferenceApiError(
+                "Unexpected engine health response.", status_code=resp.status_code, path=path,
+            )
+        if method == "GET" and path == "/v1/models":
+            rows = data.get("data") if isinstance(data, dict) else data
+            if not isinstance(rows, list) or not all(
+                isinstance(r, dict) and r.get("id") for r in rows
+            ):
+                raise InferenceApiError("Expected an array of model records.", path=path)
+        return data
 
     # ── Ray dashboard (Serve + Jobs) ─────────────────────────────────────
     def get_ray(self, path: str, **kwargs: Any) -> Any:
         url = f"{self._target.ray_url}{path}"
-        return self._json(self._request("GET", url, path, "Ray", **kwargs))
+        resp = self._request("GET", url, path, "Ray", **kwargs)
+        return self._json(resp, "GET", path)
 
     def post_ray(self, path: str, *, json: Any = None, **kwargs: Any) -> Any:
         url = f"{self._target.ray_url}{path}"
-        return self._json(self._request("POST", url, path, "Ray", json=json, **kwargs))
+        resp = self._request("POST", url, path, "Ray", json=json, **kwargs)
+        return self._json(resp, "POST", path)
 
     def put_ray(self, path: str, *, json: Any = None, **kwargs: Any) -> Any:
         url = f"{self._target.ray_url}{path}"
-        return self._json(self._request("PUT", url, path, "Ray", json=json, **kwargs))
+        resp = self._request("PUT", url, path, "Ray", json=json, **kwargs)
+        return self._json(resp, "PUT", path)
 
     def delete_ray(self, path: str, **kwargs: Any) -> Any:
         url = f"{self._target.ray_url}{path}"
-        return self._json(self._request("DELETE", url, path, "Ray", **kwargs))
+        resp = self._request("DELETE", url, path, "Ray", **kwargs)
+        return self._json(resp, "DELETE", path)
 
     # ── vLLM (OpenAI JSON + Prometheus metrics) ──────────────────────────
     def get_vllm(self, path: str, **kwargs: Any) -> Any:
         url = f"{self._target.vllm_url}{path}"
-        return self._json(self._request("GET", url, path, "vLLM", **kwargs))
+        resp = self._request("GET", url, path, "vLLM", **kwargs)
+        return self._json(resp, "GET", path)
 
     def post_vllm(self, path: str, *, json: Any = None, **kwargs: Any) -> Any:
         url = f"{self._target.vllm_url}{path}"
-        return self._json(self._request("POST", url, path, "vLLM", json=json, **kwargs))
+        resp = self._request("POST", url, path, "vLLM", json=json, **kwargs)
+        return self._json(resp, "POST", path)
 
     def vllm_metrics(self) -> dict[str, list[dict]]:
         """Fetch and parse the vLLM Prometheus ``/metrics`` endpoint."""
@@ -192,7 +230,8 @@ class InferenceConnection:
     def get_engine(self, path: str, **kwargs: Any) -> Any:
         """GET a JSON path on the target's serving engine (any engine)."""
         url = f"{self._target.engine_url}{path}"
-        return self._json(self._request("GET", url, path, self._engine_label, **kwargs))
+        resp = self._request("GET", url, path, self._engine_label, **kwargs)
+        return self._json(resp, "GET", path)
 
     def engine_metrics(self) -> dict[str, list[dict]]:
         """Fetch and parse the engine's Prometheus ``/metrics`` endpoint."""
