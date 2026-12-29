@@ -115,7 +115,11 @@ def test_engine_queue_depth_backpressure_flag():
     assert out["numWaiting"] == 6.0 and out["numRunning"] == 2.0
     assert out["backpressure"] is True
 
-    idle = ops.get_engine_queue_depth(FakeConn("vllm", metrics={}))
+    missing = ops.get_engine_queue_depth(FakeConn("vllm", metrics={}))
+    assert missing["backpressure"] is None
+    idle = ops.get_engine_queue_depth(
+        FakeConn("vllm", metrics={"vllm:num_requests_waiting": _series(0.0)})
+    )
     assert idle["backpressure"] is False
 
 
@@ -145,7 +149,11 @@ def test_diagnose_engine_latency_sglang_cache_hit_rate_normalised():
 
 @pytest.mark.unit
 def test_diagnose_engine_latency_no_bottleneck_default():
-    out = ops.diagnose_engine_latency(FakeConn("vllm", metrics={}))
+    missing = ops.diagnose_engine_latency(FakeConn("vllm", metrics={}))
+    assert missing["signalsAvailable"] is False and missing["probableCauses"] == []
+    out = ops.diagnose_engine_latency(
+        FakeConn("vllm", metrics={"vllm:num_requests_waiting": _series(0.0)})
+    )
     assert len(out["probableCauses"]) == 1
     assert "No dominant bottleneck" in out["probableCauses"][0]["cause"]
 

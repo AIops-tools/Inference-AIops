@@ -177,6 +177,9 @@ def test_connection_routes_ray_vs_vllm_and_optional_auth(monkeypatch):
             seen["url"] = url
             if url.endswith("/metrics"):
                 return _Resp(200, text="vllm:num_requests_running 2.0\n")
+            if url.endswith("/v1/models"):
+                return _Resp(200, {"object": "list", "data": []})
+            assert url.endswith("/api/serve/applications/")
             return _Resp(200, {"applications": {}})
 
         def close(self):
