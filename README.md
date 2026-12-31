@@ -153,7 +153,7 @@ inference-aiops serve list               # Ray Serve deployments + replica count
 Run as an MCP server (stdio) for the full 39-tool surface:
 
 ```bash
-export INFERENCE_AIOPS_MASTER_PASSWORD=...   # only if a bearer token is stored
+# Have your launcher inject INFERENCE_AIOPS_MASTER_PASSWORD before starting this process.
 inference-aiops mcp
 ```
 

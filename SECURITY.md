@@ -57,8 +57,7 @@ are optional audit annotations recorded when set, but never required and never
 block.
 
 ### SSL/TLS Verification
-`verify_ssl` is off by default (inference stacks commonly serve plain HTTP on a
-trusted network); set `scheme: https` + `verify_ssl: true` for TLS endpoints.
+`verify_ssl` is off by default. Set `scheme: https` + `verify_ssl: true` before sending credentials or connecting remotely.
 
 ### Prompt-Injection Protection
 All server-returned text (model ids, deployment/replica names, job entrypoints,
